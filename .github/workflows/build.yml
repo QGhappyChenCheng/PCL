@@ -1,6 +1,8 @@
 name: Build
 on:
   push:
+    tags:
+      - 'v*'
     paths:
       - 'Plain Craft Launcher 2/**'
       - '.github/workflows/**'
@@ -14,6 +16,8 @@ jobs:
   build:
     name: Build
     runs-on: windows-latest
+    permissions:
+      contents: write
     strategy:  
        matrix:  
          configuration: [Debug, Release]
@@ -67,3 +71,30 @@ jobs:
       with:
         name: ${{ matrix.configuration }} ${{ env.describe }}
         path: Plain Craft Launcher 2\obj\${{ matrix.configuration }}\Plain Craft Launcher 2.exe
+
+    - name: Publish GitHub Release
+      if: matrix.configuration == 'Release' && startsWith(github.ref, 'refs/tags/v')
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        TAG="${{ github.ref_name }}"
+        EXE="Plain Craft Launcher 2/obj/Release/Plain Craft Launcher 2.exe"
+        SHA256="$(sha256sum "$EXE" | awk '{print $1}')"
+        SIZE="$(stat -c%s "$EXE")"
+        gh release delete "$TAG" -y 2>/dev/null || true
+        gh release create "$TAG" "$EXE" \
+          --title "PCL $TAG（保留 MC 下载）" \
+          --notes "$(printf '%s\n' \
+            "基于当前仓库 \`main\`（\`93ede5d\`，PCL \`2.99.0.1\`）编译的 Release 版本，界面与功能保持原版，仅保留了 MC 下载相关功能。" \
+            "" \
+            "### 主要改动" \
+            "- 在 \`Plain Craft Launcher 2/Modules/ModSecret.vb\` 中将 \`RestrictMcDownload\` 由 \`True\` 改为 \`False\`（分支 \`restore-mc-download\`）。" \
+            "" \
+            "### 构建信息" \
+            "- 目标架构：.NET Framework 4.8 \`AnyCPU\`（\`Prefer32Bit=false\`，在 Windows x64 上以原生 64 位运行）" \
+            "- 构建来源：[GitHub Actions Build #${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})" \
+            "- 文件：\`Plain Craft Launcher 2.exe\`（${SIZE} bytes）" \
+            "- SHA-256：\`${SHA256}\`" \
+            "" \
+            "> 提示：如需使用正版微软登录或 CurseForge API，可在运行前设置环境变量 \`PCL_MS_CLIENT_ID\` / \`PCL_CURSEFORGE_API_KEY\`，或在仓库 Actions Secrets 中配置 \`CLIENT_ID\` / \`CURSEFORGE_API_KEY\` 后重新构建。")"
